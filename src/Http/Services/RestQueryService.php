@@ -2,8 +2,10 @@
 
 namespace LaravelRest\Http\Services;
 
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Database\Eloquent\Builder;
+use Throwable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -11,6 +13,12 @@ use Illuminate\Database\Eloquent\Model;
  */
 class RestQueryService
 {
+    /**
+     * Дата и время со смещением пояса: `2026-09-01T00:00:00+07:00`, `…Z`.
+     */
+    private const MOMENT_WITH_OFFSET_PATTERN =
+        '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/';
+
     /**
      * Использовать ли псевдоним таблицы при формировании запроса
      *
@@ -387,7 +395,33 @@ class RestQueryService
                         $this->commonPrepareQuery($q, $subQuery);
                     }
                 };
+            } else {
+                $arg = $this->prepareMoment($arg);
             }
+        }
+    }
+
+    /**
+     * Момент со смещением пояса в условии фильтра (`2026-09-01T00:00:00+07:00`) переводится
+     * в пояс приложения (`config('app.timezone')`) и формат `Y-m-d H:i:s`: колонки дат хранят
+     * время без пояса, в поясе приложения. Остальные значения (имена колонок, операторы, даты
+     * без пояса) не меняются.
+     *
+     * @param mixed $value Аргумент метода Query Builder.
+     * @return mixed Время в поясе приложения или исходное значение.
+     */
+    protected function prepareMoment($value)
+    {
+        if (!is_string($value) || preg_match(self::MOMENT_WITH_OFFSET_PATTERN, $value) !== 1) {
+            return $value;
+        }
+
+        try {
+            return Carbon::parse($value)
+                ->setTimezone((string) config('app.timezone'))
+                ->format('Y-m-d H:i:s');
+        } catch (Throwable $e) {
+            return $value;
         }
     }
 

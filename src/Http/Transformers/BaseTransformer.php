@@ -45,11 +45,14 @@ class BaseTransformer extends TransformerAbstract
             $row[$field] = $model->{$field}->format('Y-m-d H:i:s');
             $row[$field . '_date'] = $model->{$field}->format('d.m.Y');
             $row[$field . '_datetime'] = $model->{$field}->format('d.m.Y H:i:s');
+            // Тот же момент со смещением пояса: клиент сам показывает его в местном времени
+            $row[$field . '_iso'] = $model->{$field}->format(\DateTimeInterface::ATOM);
         } else {
             // Если не Carbon, возвращаем пустые значения
             $row[$field] = null;
             $row[$field . '_date'] = '';
             $row[$field . '_datetime'] = '';
+            $row[$field . '_iso'] = null;
         }
 
         return $row;

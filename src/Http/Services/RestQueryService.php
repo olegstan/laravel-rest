@@ -142,6 +142,7 @@ class RestQueryService
         $this->filterQueryWith($queryBuild);
 
         $arrWhere = [];
+        $ownWheresCount = count($builder->getQuery()->wheres);
 
         // Разделяем «where»-условия и всё остальное
         foreach ($queryBuild as &$subQuery) {
@@ -158,6 +159,43 @@ class RestQueryService
 
         // Применяем все where-условия группой через вложенный колбэк
         $this->prepareWhere($builder, $arrWhere);
+
+        $this->isolateClientWheres($builder, $ownWheresCount);
+    }
+
+    /**
+     * Заключает условия клиента в одну группу, если среди них есть «или».
+     *
+     * Без группы `orWhereNull`, `orWhereIn`, `orWhereHas` верхнего уровня обходят срез
+     * по текущему пользователю: `a or b and user_id = ?` возвращает чужие записи.
+     *
+     * @param  Builder  $builder         Запрос с применёнными условиями клиента.
+     * @param  int      $ownWheresCount  Сколько условий было в запросе до условий клиента.
+     * @return void
+     */
+    protected function isolateClientWheres(Builder $builder, int $ownWheresCount): void
+    {
+        $query = $builder->getQuery();
+        $clientWheres = array_slice($query->wheres, $ownWheresCount);
+
+        $hasOr = false;
+        foreach ($clientWheres as $where) {
+            if (strpos($where['boolean'], 'or') === 0) {
+                $hasOr = true;
+                break;
+            }
+        }
+
+        if (!$hasOr) {
+            return;
+        }
+
+        $group = $query->forNestedWhere();
+        $group->wheres = $clientWheres;
+
+        // Значения параметров уже лежат в запросе в том же порядке, переносить их не нужно
+        $query->wheres = array_slice($query->wheres, 0, $ownWheresCount);
+        $query->wheres[] = ['type' => 'Nested', 'query' => $group, 'boolean' => 'and'];
     }
 
     /**

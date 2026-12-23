@@ -7,6 +7,7 @@ use Exception;
 use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 use Illuminate\Database\Eloquent\Model;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Класс, отвечающий за построение и модификацию запроса к модели
@@ -18,6 +19,26 @@ class RestQueryService
      */
     private const MOMENT_WITH_OFFSET_PATTERN =
         '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/';
+
+    /**
+     * Методы сравнения колонки со значением: первым аргументом принимают имя колонки
+     * или группу вложенных условий.
+     */
+    private const COLUMN_CONDITION_METHODS = [
+        'where',
+        'orWhere',
+        'whereDate',
+        'orWhereDate',
+        'whereYear',
+        'orWhereYear',
+        'whereMonth',
+        'orWhereMonth',
+    ];
+
+    /**
+     * HTTP-статус отказа по условию неверного формата.
+     */
+    private const INVALID_CONDITION_STATUS = 422;
 
     /**
      * Использовать ли псевдоним таблицы при формировании запроса
@@ -127,10 +148,7 @@ class RestQueryService
             $key = key($subQuery);
 
             // Сюда попадают те, что являются where, orWhere и т.п.
-            if (in_array($key, [
-                'where', 'orWhere', 'whereDate', 'orWhereDate',
-                'whereYear', 'orWhereYear', 'whereMonth', 'orWhereMonth',
-            ])) {
+            if (in_array($key, self::COLUMN_CONDITION_METHODS, true)) {
                 $arrWhere[] = $subQuery;
             } else {
                 // Обрабатываем остальные методы
@@ -181,6 +199,10 @@ class RestQueryService
     {
         $key  = key($subQuery);
         $args = $subQuery[$key];
+
+        if (in_array($key, self::COLUMN_CONDITION_METHODS, true)) {
+            $this->queryCheckColumn($key, $args);
+        }
 
         switch ($key) {
             case 'whereHas':
@@ -422,6 +444,32 @@ class RestQueryService
                 ->format('Y-m-d H:i:s');
         } catch (Throwable $e) {
             return $value;
+        }
+    }
+
+    /**
+     * Проверка, что условие начинается с имени колонки или группы `['query' => [...]]`.
+     *
+     * Без неё число из `where: [1557736]` и ключи массива из `where: [['id', 5]]`
+     * становятся именами колонок, и запрос падает ошибкой SQL.
+     *
+     * @param  string  $method  Метод Query Builder.
+     * @param  mixed   $args    Аргументы метода из запроса клиента.
+     * @return void
+     * @throws HttpException Если колонка не указана.
+     */
+    protected function queryCheckColumn(string $method, $args): void
+    {
+        $column = is_array($args) ? reset($args) : null;
+
+        $isGroup = is_array($column) && isset($column['query']) && is_array($column['query']);
+        $isColumnName = is_string($column) && trim($column) !== '' && !is_numeric($column);
+
+        if (!$isGroup && !$isColumnName) {
+            throw new HttpException(
+                self::INVALID_CONDITION_STATUS,
+                'Неверный формат условия ' . $method . ': не указана колонка'
+            );
         }
     }
 

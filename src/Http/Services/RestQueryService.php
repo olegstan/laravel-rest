@@ -265,17 +265,20 @@ class RestQueryService
                 break;
 
             case 'limit':
+                $this->queryCheckArguments($key, $args);
                 // Ограничение выборки
                 // Не даём выбрать больше 200
                 $args[0] = !isset($args[0]) || (isset($args[0]) && $args[0] > 200) ? 200 : $args[0];
                 break;
 
             case 'select':
+                $this->queryCheckArguments($key, $args);
                 // Проверка, что нет конструкций "as"
                 $this->queryCheckSelect($args);
                 break;
 
             case 'orderBy':
+                $this->queryCheckArguments($key, $args);
                 // Если в модели есть scope-метод, вызываем его
                 if (isset($args[0]) && method_exists($this->model, 'scope' . ucfirst($args[0]))) {
                     $builder->{$args[0]}($args[1] ?? 'desc');
@@ -284,6 +287,7 @@ class RestQueryService
                 break;
 
             default:
+                $this->queryCheckArguments($key, $args);
                 // Обрабатываем вложенные query при необходимости
                 $this->prepareBase($args);
                 break;
@@ -507,6 +511,27 @@ class RestQueryService
             throw new HttpException(
                 self::INVALID_CONDITION_STATUS,
                 'Неверный формат условия ' . $method . ': не указана колонка'
+            );
+        }
+    }
+
+    /**
+     * Проверка, что аргументы метода переданы массивом: `whereNull: ['sell_at']`.
+     *
+     * Без неё строка из `whereNull: 'sell_at'` доходит до разбора аргументов,
+     * и запрос падает с `TypeError`.
+     *
+     * @param  string  $method  Метод Query Builder.
+     * @param  mixed   $args    Аргументы метода из запроса клиента.
+     * @return void
+     * @throws HttpException Если аргументы переданы не массивом.
+     */
+    protected function queryCheckArguments(string $method, $args): void
+    {
+        if (!is_array($args)) {
+            throw new HttpException(
+                self::INVALID_CONDITION_STATUS,
+                'Неверный формат условия ' . $method . ': аргументы должны быть массивом'
             );
         }
     }
